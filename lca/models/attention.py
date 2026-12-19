@@ -22,14 +22,17 @@ class AttentionPool(nn.Module):
 
 class AttentionMSCN(nn.Module):
     def __init__(self, sample_feats, predicate_feats, join_feats, hid=256, layers=1, heads=4,
-                 dropout=0.1, scope="all", pool="mean", output_act="sigmoid", **_):
+                 dropout=0.1, scope="all", pool="mean", output_act="sigmoid",
+                 enc_dropout=False, count_feat=False, **_):
         super().__init__()
         self.scope = scope
         self.pool = pool
         self.output_act = output_act
-        self.sample_mlp = mlp(sample_feats, hid)
-        self.predicate_mlp = mlp(predicate_feats, hid)
-        self.join_mlp = mlp(join_feats, hid)
+        self.count_feat = count_feat
+        enc_p = dropout if enc_dropout else 0.0   # enc_dropout: same per-element dropout as MSCN
+        self.sample_mlp = mlp(sample_feats, hid, enc_p)
+        self.predicate_mlp = mlp(predicate_feats, hid, enc_p)
+        self.join_mlp = mlp(join_feats, hid, enc_p)
         self.type_emb = nn.Embedding(3, hid)  # 0: table, 1: predicate, 2: join
         layer = nn.TransformerEncoderLayer(hid, heads, dim_feedforward=hid * 2, dropout=dropout,
                                            batch_first=True, norm_first=True)
@@ -38,7 +41,7 @@ class AttentionMSCN(nn.Module):
             self.sample_pool = AttentionPool(hid, heads, dropout)
             self.predicate_pool = AttentionPool(hid, heads, dropout)
             self.join_pool = AttentionPool(hid, heads, dropout)
-        self.out = nn.Sequential(nn.Linear(hid * 3, hid), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hid, 1))
+        self.out = nn.Sequential(nn.Linear(hid * 3 + int(count_feat), hid), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hid, 1))
 
     def _encode_tokens(self, samples, predicates, joins, sample_mask, predicate_mask, join_mask):
         hs = self.sample_mlp(samples) + self.type_emb.weight[0]
@@ -63,6 +66,8 @@ class AttentionMSCN(nn.Module):
 
         pools = (self.sample_pool, self.predicate_pool, self.join_pool) if self.pool == "attn" else (masked_mean,) * 3
         pooled = [fn(h, m) for fn, h, m in zip(pools, (hs, hp, hj), (sample_mask, predicate_mask, join_mask))]
+        if self.count_feat:   # number of tables (joins + 1) as an extra input to the head
+            pooled.append(sample_mask.sum(1))
         out = self.out(torch.cat(pooled, 1))
         return torch.sigmoid(out) if self.output_act == "sigmoid" else out
 

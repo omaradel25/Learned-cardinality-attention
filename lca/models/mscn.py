@@ -13,13 +13,14 @@ def masked_mean(h, mask):
 
 class MSCN(nn.Module):
     def __init__(self, sample_feats, predicate_feats, join_feats, hid=256, dropout=0.0,
-                 output_act="sigmoid", **_):
+                 output_act="sigmoid", count_feat=False, **_):
         super().__init__()
         self.output_act = output_act
+        self.count_feat = count_feat
         self.sample_mlp = mlp(sample_feats, hid, dropout)
         self.predicate_mlp = mlp(predicate_feats, hid, dropout)
         self.join_mlp = mlp(join_feats, hid, dropout)
-        self.out = nn.Sequential(nn.Linear(hid * 3, hid), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hid, 1))
+        self.out = nn.Sequential(nn.Linear(hid * 3 + int(count_feat), hid), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hid, 1))
 
     def forward(self, samples, predicates, joins, sample_mask, predicate_mask, join_mask):
         hid = torch.cat((
@@ -27,5 +28,7 @@ class MSCN(nn.Module):
             masked_mean(self.predicate_mlp(predicates), predicate_mask),
             masked_mean(self.join_mlp(joins), join_mask),
         ), 1)
+        if self.count_feat:   # number of tables (joins + 1) as an extra input to the head
+            hid = torch.cat((hid, sample_mask.sum(1)), 1)
         out = self.out(hid)
         return torch.sigmoid(out) if self.output_act == "sigmoid" else out

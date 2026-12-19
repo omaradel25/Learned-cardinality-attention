@@ -205,3 +205,36 @@ phase = "S2"
 extends = "attn-base"
 mc_samples = 30
 question = "Same uncertainty analysis for attention"
+
+# ---------- Targeted follow-up (docs/KNOWN_PROBLEMS.md, problems 1 and 2) ----------
+# Problem 2: give the attention encoders the same per-element dropout as MSCN.
+[experiments.attn-encdrop]
+phase = "T"
+extends = "attn-base"
+enc_dropout = true
+question = "attn-stable with dropout also in the per-element encoders, like MSCN"
+
+[experiments.attn-encdrop-mc]
+phase = "T"
+extends = "attn-base"
+enc_dropout = true
+mc_samples = 30
+question = "MC-dropout with matched dropout placement"
+
+# Problem 1: table count as an extra head input, unbounded output. Controls are the existing
+# attn-unbounded and mscn-unbounded (same loss and output, without the count input).
+[experiments.attn-joinfeat]
+phase = "T"
+extends = "attn-base"
+loss = "logmse"
+output_act = "none"
+count_feat = true
+question = "Table count input + no sigmoid (compare attn-unbounded)"
+
+[experiments.mscn-joinfeat]
+phase = "T"
+extends = "mscn-base"
+loss = "logmse"
+output_act = "none"
+count_feat = true
+question = "Table count input + no sigmoid (compare mscn-unbounded)"
